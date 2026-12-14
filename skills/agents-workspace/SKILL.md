@@ -8,7 +8,7 @@ description: >-
 license: BSD-3-Clause
 compatibility: Needs Python 3.8 or newer (standard library only), on macOS or Linux.
 metadata:
-  version: "1.4.0"
+  version: "1.5.0"
   homepage: "https://github.com/mfouesneau/aw"
 ---
 
@@ -39,7 +39,7 @@ Every write needs who and where: `--by <your agent id, or user>` and `--harness 
 | `aw list --open` / `aw show <task>` | Open tasks / one task with its comments |
 | `aw new "<title>" -a <owner> --ac "<criterion>" [-p <parent>] [--dep <ids>]` | Create a task |
 | `aw set <task> -s "<status>" [-m "<why>"]` | Change status, owner (`-a`), title, labels, dependencies, acceptance (`--check-ac N`), notes (`--append-notes`), summary (`--summary`) |
-| `aw comment <task> "<text>"` | Progress, findings, questions on a task |
+| `aw comment <task> '<text>'` / `aw comment <task> --file <path>` | Progress, findings, questions on a task |
 | `aw obsolete <task> --reason "<why>"` | Drop a task: keeps its history and reason, moves it to the archive |
 | `aw doc "<title>" --file <draft>` / `aw doc <doc-id> --file <draft> -m "<why>"` | Create / revise a project doc (designs, plans) |
 | `aw decision "<title>" --text "<decision>"` / `aw decision <id> --status accepted` | Create / update a decision |
@@ -48,6 +48,11 @@ Every write needs who and where: `--by <your agent id, or user>` and `--harness 
 | `aw journal --task <task>` | History of one task |
 
 Each write creates the task change, a comment on the task and one journal line together.
+
+Text for aw (comments, `-d` descriptions, `-m`) goes in single quotes: nothing inside is substituted, so Markdown
+code spans and `$` are safe and line breaks are kept (an apostrophe is `'\''`). Backticks or `$` inside double
+quotes are run by the shell. Long text: write it to a file in your own folder and pass `aw comment <task> --file
+<path>`, or `--description-file <path>` with `aw new` and `aw set`.
 
 ## Rules
 

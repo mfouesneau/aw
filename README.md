@@ -57,7 +57,7 @@ install.sh          the quick installer (curl … | sh)
 .claude-plugin/     the Claude Code plugin and its marketplace entry; with hooks/, commands/, bin/
 SHA256SUMS          checksums install.sh verifies
 tools/release.py    regenerates everything above from aw.py
-tests/test_aw.py    103 tests, including Backlog.md compatibility and every harness bridge
+tests/test_aw.py    105 tests, including Backlog.md compatibility and every harness bridge
 ```
 
 `aw.py` is self-contained: it carries the skill text, the harness hooks, the opencode plugin and the oh-my-pi
@@ -390,7 +390,7 @@ environment variable). `--harness` (or `AW_HARNESS`) is recorded with it. Task I
 |---|---|
 | `aw new "Title" [-a who] [-s status] [--ac "criterion"]… [-d text] [-p parent] [--dep TASK-3] [--priority high] [-l labels]` | Create a task; prints its ID. `-p` makes a subtask (`TASK-12.1`) |
 | `aw set TASK [-s status] [-a who] [-t title] [--check-ac N] [--add-ac text] [--summary text] [--append-notes text] [--plan text] [-d text] [--dep …] [--add-label …] [-m why]` | Change a task. `-m` explains why, in the comment and journal |
-| `aw comment TASK "text"` | Add a comment |
+| `aw comment TASK 'text'` / `aw comment TASK --file <path>` | Add a comment (single quotes keep Markdown and `$` as written) |
 | `aw obsolete TASK --reason "why"` | Drop a task: keeps it, its history and the reason, moves it to the archive |
 
 To finish a task properly: `aw set TASK-12 --check-ac 1 --check-ac 2 --summary "what was done, commits, files" -s Done --by jarvis`.
@@ -562,6 +562,13 @@ incompatibly, the **minor** number for new features, the **patch** number for fi
 
 Everything aw installs (the opencode plugin, the omp extension, the `/tasks` and `/hand-off` commands, the `aw`
 command) records the version that wrote it, so re-running an installer says `updated from 1.0.0 to 1.1.0`.
+
+### 1.5.0 (2026-12-14)
+
+- `aw comment <task> --file <path>`, and `--description-file <path>` for `aw new` and `aw set`: long or Markdown
+  text read from a file, with no shell quoting. In opencode a comment with a code span in double quotes was denied
+  (the shell treats backticks as a command).
+- Skill: text for aw goes in single quotes, or in a file for long text.
 
 ### 1.4.0 (2026-12-14)
 

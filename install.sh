@@ -9,7 +9,7 @@
 set -eu
 
 AW_REPO="mfouesneau/aw"
-AW_PINNED="1.4.0"   # the release this script installs by default (kept in step by tools/release.py)
+AW_PINNED="1.5.0"   # the release this script installs by default (kept in step by tools/release.py)
 
 usage() {
     cat <<EOF

@@ -34,7 +34,7 @@ try:  # PyYAML is optional; a small built-in parser covers Backlog.md files.
 except Exception:  # pragma: no cover
     _yaml = None
 
-AW_VERSION = "1.4.0"  # major: incompatible command or format change; minor: features; patch: fixes
+AW_VERSION = "1.5.0"  # major: incompatible command or format change; minor: features; patch: fixes
 AW_FORMAT = 2
 BACKLOG_FORMAT_VERSION = "1.57.4"
 WS_DIR = ".agents-workspace"
@@ -633,7 +633,7 @@ Every write needs who and where: `--by <your agent id, or user>` and `--harness 
 | `aw list --open` / `aw show <task>` | Open tasks / one task with its comments |
 | `aw new "<title>" -a <owner> --ac "<criterion>" [-p <parent>] [--dep <ids>]` | Create a task |
 | `aw set <task> -s "<status>" [-m "<why>"]` | Change status, owner (`-a`), title, labels, dependencies, acceptance (`--check-ac N`), notes (`--append-notes`), summary (`--summary`) |
-| `aw comment <task> "<text>"` | Progress, findings, questions on a task |
+| `aw comment <task> '<text>'` / `aw comment <task> --file <path>` | Progress, findings, questions on a task |
 | `aw obsolete <task> --reason "<why>"` | Drop a task: keeps its history and reason, moves it to the archive |
 | `aw doc "<title>" --file <draft>` / `aw doc <doc-id> --file <draft> -m "<why>"` | Create / revise a project doc (designs, plans) |
 | `aw decision "<title>" --text "<decision>"` / `aw decision <id> --status accepted` | Create / update a decision |
@@ -642,6 +642,11 @@ Every write needs who and where: `--by <your agent id, or user>` and `--harness 
 | `aw journal --task <task>` | History of one task |
 
 Each write creates the task change, a comment on the task and one journal line together.
+
+Text for aw (comments, `-d` descriptions, `-m`) goes in single quotes: nothing inside is substituted, so Markdown
+code spans and `$` are safe and line breaks are kept (an apostrophe is `'\''`). Backticks or `$` inside double
+quotes are run by the shell. Long text: write it to a file in your own folder and pass `aw comment <task> --file
+<path>`, or `--description-file <path>` with `aw new` and `aw set`.
 
 ## Rules
 
@@ -1546,6 +1551,28 @@ def cmd_handoff(args):
     out += ["", HANDOFF_STEPS.format(date=now_iso()[:10], who=who, harness=harness)]
     print("\n".join(out))
     return 0
+
+
+def _read_text_file(path):
+    try:
+        return Path(os.path.expanduser(path)).read_text(encoding="utf-8").strip("\n")
+    except OSError as e:
+        raise AwError("cannot read %s: %s" % (path, e))
+
+
+def _texts_from_files(args):
+    """--file / --description-file: text read from a file, so long or Markdown text needs no shell quoting."""
+    if args.cmd == "comment":
+        if args.file and args.text is not None:
+            raise AwError("give the comment as text or with --file, not both")
+        if args.file:
+            args.text = _read_text_file(args.file)
+        if not (args.text or "").strip():
+            raise AwError("no comment text: give it as an argument or with --file")
+    if args.cmd in ("new", "set") and getattr(args, "description_file", None):
+        if args.description is not None:
+            raise AwError("give the description with -d or --description-file, not both")
+        args.description = _read_text_file(args.description_file)
 
 
 def _doc_text(args):
@@ -4220,6 +4247,7 @@ def build_parser():
     s.add_argument("-s", "--status")
     s.add_argument("-l", "--labels")
     s.add_argument("-d", "--description")
+    s.add_argument("--description-file", metavar="FILE", help="take the description from this file (instead of -d)")
     s.add_argument("--ac", action="append", help="acceptance criterion (repeatable)")
     s.add_argument("--notes")
     s.add_argument("--priority", choices=["high", "medium", "low", "High", "Medium", "Low"])
@@ -4241,6 +4269,7 @@ def build_parser():
     s.add_argument("--check-ac", type=int, action="append", help="tick acceptance criterion N (repeatable)")
     s.add_argument("--uncheck-ac", type=int, action="append")
     s.add_argument("-d", "--description")
+    s.add_argument("--description-file", metavar="FILE", help="take the description from this file (instead of -d)")
     s.add_argument("--plan")
     s.add_argument("--append-notes")
     s.add_argument("--summary")
@@ -4254,7 +4283,8 @@ def build_parser():
 
     s = sub.add_parser("comment", help="add a comment to a task")
     s.add_argument("task")
-    s.add_argument("text")
+    s.add_argument("text", nargs="?", help="the comment (or --file)")
+    s.add_argument("--file", help="take the comment from this file (long or Markdown text: no shell quoting)")
     who(s)
 
     s = sub.add_parser("show", help="print a task file")
@@ -4344,6 +4374,7 @@ def main(argv=None):
         "doc": lambda a: cmd_doc(a, "doc"), "decision": lambda a: cmd_doc(a, "decision"),
     }
     try:
+        _texts_from_files(args)
         if args.cmd in WRITE_COMMANDS:
             ws = Workspace.find()
             ws.require_writable()

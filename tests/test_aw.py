@@ -1462,6 +1462,34 @@ class TestSkillsCliLayout(unittest.TestCase):
             shutil.rmtree(home, ignore_errors=True)
 
 
+class TestTextFromFiles(Base):
+    def test_comment_and_description_from_files(self):
+        text = "Act I.\n**Where**: `z_peak` and $HOME stay as written\nline three"
+        f = self.dir / "turn.md"
+        f.write_text(text + "\n")
+        run(self.dir, "new", "Debate", "--description-file", str(f), "--by", "grace")
+        run(self.dir, "comment", "TASK-1", "--file", str(f), "--by", "grace")
+        shown = run(self.dir, "show", "TASK-1").stdout
+        self.assertEqual(shown.count("`z_peak` and $HOME stay as written"), 2)
+        self.assertIn("line three", shown)
+        f.write_text("New description\n")
+        run(self.dir, "set", "TASK-1", "--description-file", str(f), "--by", "grace")
+        self.assertIn("New description", run(self.dir, "show", "TASK-1").stdout)
+
+    def test_text_and_file_together_or_neither_refused(self):
+        run(self.dir, "new", "T", "--by", "grace")
+        f = self.dir / "c.md"
+        f.write_text("x")
+        r = run(self.dir, "comment", "TASK-1", "inline", "--file", str(f), "--by", "grace", check=False)
+        self.assertIn("not both", r.stderr)
+        r = run(self.dir, "comment", "TASK-1", "--by", "grace", check=False)
+        self.assertIn("no comment text", r.stderr)
+        r = run(self.dir, "set", "TASK-1", "-d", "a", "--description-file", str(f), "--by", "grace", check=False)
+        self.assertIn("not both", r.stderr)
+        r = run(self.dir, "comment", "TASK-1", "--file", str(self.dir / "missing.md"), "--by", "grace", check=False)
+        self.assertIn("cannot read", r.stderr)
+
+
 class TestDocs(Base):
     def test_doc_from_file_then_revised(self):
         draft = self.dir / "draft.md"
