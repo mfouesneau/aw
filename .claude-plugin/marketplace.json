@@ -1,0 +1,15 @@
+{
+  "name": "aw",
+  "owner": {
+    "name": "Morgan Fouesneau",
+    "url": "https://github.com/mfouesneau"
+  },
+  "plugins": [
+    {
+      "name": "aw",
+      "source": "./",
+      "description": "Shared, traceable task record for agents and you: the agents-workspace skill, hooks that keep Claude Code's task list in step with it, and /aw:tasks and /aw:hand-off.",
+      "version": "1.3.0"
+    }
+  ]
+}

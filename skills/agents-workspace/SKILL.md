@@ -5,6 +5,10 @@ description: >-
   written only through the aw script. Use at the start of any multi-step or multi-session work in a
   project, whenever you create, claim, update or finish a task, when the user changes a task, and
   when resuming work on another machine or in another harness.
+compatibility: Needs Python 3.8 or newer (standard library only), on macOS or Linux.
+metadata:
+  version: "1.3.0"
+  homepage: "https://github.com/mfouesneau/aw"
 ---
 
 # Agents workspace (format 2)

@@ -1300,3 +1300,162 @@ class TestClaudeHookLog(Base):
             os.environ["AW_HOOK_LOG"] = saved
         self.assertLess(log.stat().st_size, 120000)
         self.assertTrue(log.read_text().rstrip().endswith("hello"))
+
+
+REPO = HERE.parent
+
+
+class TestRelease(unittest.TestCase):
+    def test_generated_files_are_in_step(self):
+        r = subprocess.run([sys.executable, str(REPO / "tools" / "release.py"), "--check"], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_skill_frontmatter_follows_the_agent_skills_spec(self):
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest("needs PyYAML")
+        _, head, body = (REPO / "skills" / "agents-workspace" / "SKILL.md").read_text().split("---\n", 2)
+        fm = yaml.safe_load(head)
+        name = fm["name"]
+        self.assertRegex(name, r"^[a-z0-9]+(-[a-z0-9]+)*$")
+        self.assertLessEqual(len(name), 64)
+        self.assertEqual(name, "agents-workspace")  # the folder name
+        self.assertTrue(0 < len(fm["description"]) <= 1024)
+        self.assertTrue(0 < len(fm["compatibility"]) <= 500)
+        self.assertTrue(all(isinstance(k, str) and isinstance(v, str) for k, v in fm["metadata"].items()))
+        self.assertEqual(fm["metadata"]["version"], aw.AW_VERSION)
+        self.assertLess(len(body.splitlines()), 500)
+
+
+@unittest.skipUnless(shutil.which("curl") or shutil.which("wget"), "needs curl or wget")
+class TestInstallScript(unittest.TestCase):
+    """install.sh against a local copy of a release (file:// URL), into a fake home."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="aw-sh-"))
+        self.home = self.tmp / "home"
+        self.home.mkdir()
+        self.rel = self.tmp / "release"
+        (self.rel / "skills" / "agents-workspace" / "scripts").mkdir(parents=True)
+        shutil.copy(AW, self.rel / "skills" / "agents-workspace" / "scripts" / "aw.py")
+        shutil.copy(REPO / "SHA256SUMS", self.rel / "SHA256SUMS")
+        self.bin = self.tmp / "bin"
+        self.bin.mkdir()
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def sh(self, *args):
+        env = dict(os.environ, HOME=str(self.home), AW_BASE_URL="file://%s" % self.rel,
+                   PATH="%s:%s" % (self.bin, os.environ["PATH"]))
+        return subprocess.run(["sh", str(REPO / "install.sh")] + list(args), capture_output=True, text=True, env=env)
+
+    def test_default_installs_aw_only(self):
+        (self.home / ".config" / "opencode").mkdir(parents=True)
+        r = self.sh()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertTrue((self.home / ".agents" / "skills" / "agents-workspace" / "scripts" / "aw.py").exists())
+        self.assertFalse((self.home / ".config" / "opencode" / "plugins").exists())
+        self.assertIn("--claude-code, --opencode, --omp or --all", r.stdout)
+
+    def test_options_connect_harnesses_and_write_the_command(self):
+        (self.home / ".claude").mkdir()
+        (self.home / ".omp" / "agent").mkdir(parents=True)
+        r = self.sh("--all", "--command", str(self.bin))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        settings = json.loads((self.home / ".claude" / "settings.json").read_text())
+        self.assertIn(".agents/skills/agents-workspace/scripts/aw.py", json.dumps(settings["hooks"]))
+        self.assertTrue((self.home / ".omp" / "agent" / "extensions" / "aw" / "index.ts").exists())
+        self.assertIn("aw install command", (self.bin / "aw").read_text())
+        self.assertIn("connecting claude-code", r.stdout)
+        self.assertNotIn("connecting opencode", r.stdout)
+
+    def test_dry_run_changes_nothing(self):
+        (self.home / ".claude").mkdir()
+        r = self.sh("--claude-code", "--command", str(self.bin), "--dry-run")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(sorted(p.name for p in self.home.rglob("*")), [".claude"])
+        self.assertFalse((self.bin / "aw").exists())
+
+    def test_bad_checksum_or_version_installs_nothing(self):
+        p = self.rel / "skills" / "agents-workspace" / "scripts" / "aw.py"
+        p.write_text(p.read_text() + "\n# changed\n")
+        r = self.sh()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("checksum mismatch", r.stderr)
+        self.assertFalse((self.home / ".agents").exists())
+        r = self.sh("--bogus")
+        self.assertIn("unknown option", r.stderr)
+
+
+class TestClaudePlugin(unittest.TestCase):
+    def setUp(self):
+        self.home = Path(tempfile.mkdtemp(prefix="aw-plugin-"))
+        (self.home / ".claude").mkdir()
+        self.settings = self.home / ".claude" / "settings.json"
+
+    def tearDown(self):
+        shutil.rmtree(self.home, ignore_errors=True)
+
+    def hook_install(self):
+        return run(self.home, "hook", "claude-code", "install", "--settings", str(self.settings),
+                   "--commands-dir", str(self.home / ".claude" / "commands"))
+
+    def test_hook_install_with_the_plugin_adds_only_the_switch_and_removes_old_hooks(self):
+        self.hook_install()
+        self.assertIn("hooks", json.loads(self.settings.read_text()))
+        cfg = json.loads(self.settings.read_text())
+        cfg["enabledPlugins"] = {"aw@aw": True}
+        cfg["hooks"]["Stop"][0]["hooks"].append({"type": "command", "command": "say done"})
+        self.settings.write_text(json.dumps(cfg))
+        r = self.hook_install()
+        self.assertIn("the aw plugin has it", r.stdout)
+        cfg = json.loads(self.settings.read_text())
+        self.assertEqual(cfg["hooks"], {"Stop": [{"hooks": [{"type": "command", "command": "say done"}]}]})
+        self.assertEqual(cfg["env"]["CLAUDE_CODE_ENABLE_TODO_TOOLS"], "1")
+        self.assertIn("nothing changed", self.hook_install().stdout)
+
+    def test_aw_install_leaves_the_skill_to_the_plugin(self):
+        run(self.home, "install", "--home", str(self.home))
+        link = self.home / ".claude" / "skills" / "agents-workspace"
+        self.assertTrue(link.is_symlink())
+        self.settings.write_text(json.dumps({"enabledPlugins": {"aw@aw": True}}))
+        r = run(self.home, "install", "--home", str(self.home))
+        self.assertIn("the aw plugin brings the skill", r.stdout)
+        self.assertFalse(link.exists() or link.is_symlink())
+
+    def test_plugin_hooks_and_bin_run_from_the_plugin_root(self):
+        ws = Path(tempfile.mkdtemp(prefix="aw-pws-"))
+        try:
+            run(ws, "init", "--by", "user")
+            hooks = json.loads((REPO / "hooks" / "hooks.json").read_text())["hooks"]
+            cmd = hooks["SessionStart"][0]["hooks"][0]["command"].replace("${CLAUDE_PLUGIN_ROOT}", str(REPO))
+            r = subprocess.run(cmd, shell=True, input=json.dumps({"cwd": str(ws), "session_id": "s"}),
+                               capture_output=True, text=True)
+            self.assertIn("systemMessage", r.stdout)
+            r = subprocess.run([str(REPO / "bin" / "aw"), "--version"], capture_output=True, text=True)
+            self.assertIn("aw %s" % aw.AW_VERSION, r.stdout)
+            self.assertIn("${CLAUDE_PLUGIN_ROOT}", (REPO / "commands" / "tasks.md").read_text())
+        finally:
+            shutil.rmtree(ws, ignore_errors=True)
+
+
+class TestSkillsCliLayout(unittest.TestCase):
+    """`npx skills add -g` may leave ~/.agents/skills/agents-workspace as a link to its own copy."""
+
+    def test_install_updates_through_a_link(self):
+        home = Path(tempfile.mkdtemp(prefix="aw-npx-"))
+        try:
+            real = home / "store" / "agents-workspace"
+            (real / "scripts").mkdir(parents=True)
+            (real / "SKILL.md").write_text("---\nname: agents-workspace\ndescription: old\n---\n")
+            (real / "scripts" / "aw.py").write_text("# old\n")
+            (home / ".agents" / "skills").mkdir(parents=True)
+            (home / ".agents" / "skills" / "agents-workspace").symlink_to(real, target_is_directory=True)
+            r = run(home, "install", "--home", str(home))
+            self.assertIn("aw %s" % aw.AW_VERSION, r.stdout)
+            self.assertEqual((real / "SKILL.md").read_text(), aw.SKILL_MD)
+            self.assertTrue((home / ".agents" / "skills" / "agents-workspace").is_symlink())
+        finally:
+            shutil.rmtree(home, ignore_errors=True)

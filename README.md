@@ -1,6 +1,6 @@
 # aw: a shared, traceable task record for AI agents and you
 
-Version 1.2.0 (`aw --version`). See [Versions](#versions).
+Version 1.3.0 (`aw --version`). See [Versions](#versions).
 
 `aw` keeps a project's agent work (tasks, decisions, notes and a journal of every change) in one private
 folder, `.agents-workspace/`, and makes every coding harness you use read and write it the same way.
@@ -51,15 +51,79 @@ flowchart LR
 
 ```
 skills/agents-workspace/
-  SKILL.md          the rules agents follow (generated from aw.py)
+  SKILL.md          the rules agents follow (Agent Skills format; generated from aw.py)
   scripts/aw.py     the aw script: Python 3.8+, standard library only (uses PyYAML if present)
-tests/test_aw.py    91 tests, including Backlog.md compatibility and every harness bridge
+install.sh          the quick installer (curl … | sh)
+.claude-plugin/     the Claude Code plugin and its marketplace entry; with hooks/, commands/, bin/
+SHA256SUMS          checksums install.sh verifies
+tools/release.py    regenerates everything above from aw.py
+tests/test_aw.py    101 tests, including Backlog.md compatibility and every harness bridge
 ```
 
 `aw.py` is self-contained: it carries the skill text, the harness hooks, the opencode plugin and the oh-my-pi
 extension. Copy that one file and you have everything.
 
 ## Install
+
+Pick one way:
+
+| Way | Command | Gives you |
+|---|---|---|
+| Quick installer | `curl -fsSL https://raw.githubusercontent.com/mfouesneau/aw/main/install.sh \| sh` | aw for your user; options connect harnesses and add the `aw` command |
+| Claude Code plugin | `/plugin marketplace add mfouesneau/aw`, then `/plugin install aw@aw` | Claude Code only: skill, hooks and commands in one, nothing edited |
+| Agent Skills tools | `npx skills add mfouesneau/aw -g` | the skill in the agents' shared folder; then connect harnesses with aw |
+| From a copy | `python3 path/to/aw.py install` | the same as the quick installer, from a file you have |
+
+### Quick installer
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/mfouesneau/aw/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/mfouesneau/aw/main/install.sh | sh -s -- --all --command ~/.local/bin
+```
+
+| Option | Does |
+|---|---|
+| (none) | Installs aw for your user (`aw install`, below) and lists the harnesses it found |
+| `--claude-code` `--opencode` `--omp` | Also connects that harness (`aw hook <harness> install`) |
+| `--all` | Connects every one of those found on this machine |
+| `--command DIR` | Also writes the `aw` command into DIR |
+| `--version X` | Installs release X instead of the one the script names |
+| `--dry-run` | Shows what would be done, changes nothing |
+
+It needs python3 3.8+ and curl or wget. It downloads `aw.py` from the release tag (`v1.3.0`), checks it against
+`SHA256SUMS`, then runs aw's own installers, so everything below applies. To read it first:
+`curl -fsSL …/install.sh -o install.sh; less install.sh; sh install.sh`.
+
+### Claude Code plugin
+
+```
+/plugin marketplace add mfouesneau/aw
+/plugin install aw@aw
+```
+
+The plugin carries the skill, the four hooks and the commands, which are named `/aw:tasks` and `/aw:hand-off`.
+It changes no settings file. While it is enabled, `aw` is a command for Claude itself (the plugin's `bin/` is on
+the PATH of Claude Code's shell), but not in your own terminal: for that, use the quick installer with
+`--command`, or `aw install command`.
+
+Claude Code's task list needs one setting a plugin cannot set. Add it with the quick installer's
+`--claude-code`, or with `aw hook claude-code install`: when the plugin is enabled, these only add
+`CLAUDE_CODE_ENABLE_TODO_TOOLS` and remove aw hooks an earlier install put in `settings.json`, so no hook
+runs twice. `aw install` likewise leaves the skill to the plugin and drops its own Claude Code link.
+
+### Agent Skills tools
+
+aw follows the open [Agent Skills](https://agentskills.io/specification) format, so tools that install skills
+from a repository work too, for example `npx skills add mfouesneau/aw -g`. They install the skill folder only.
+Then run its installer once, to set up the Claude Code link and connect harnesses:
+
+```bash
+python3 ~/.agents/skills/agents-workspace/scripts/aw.py install
+```
+
+If the tool left `~/.agents/skills/agents-workspace` as a link to its own copy, aw updates that copy.
+
+### From a copy: what `aw install` does
 
 `aw install` sets aw up for your user account. Run it once from wherever you have `aw.py`:
 
@@ -170,7 +234,7 @@ When you ask an agent to change a task, it records the change with `--by user`, 
 
 | | Claude Code | opencode / OpenChamber | oh-my-pi (omp) | Hermes, others |
 |---|---|---|---|---|
-| Install | `aw hook claude-code install` | `aw hook opencode install` | `aw hook omp install` | skill only |
+| Install | the plugin, or `aw hook claude-code install` | `aw hook opencode install` | `aw hook omp install` | skill only |
 | Agent gets the summary at start | ✓ (hook) | ✓ (plugin) | ✓ (extension) | agent runs `aw round` |
 | Visible line | ✓ | ✓ toast (terminal UI only) | ✓ footer | — |
 | Item started → aw In Progress | ✓ | ✓ | ✓ | by hand |
@@ -185,7 +249,8 @@ In every harness, a list item belongs to an aw task when its text starts with th
 
 ### Claude Code
 
-**Install:** `aw hook claude-code install` (add `--dry-run` to see the changes first). It adds to
+**Install:** the [plugin](#claude-code-plugin), or `aw hook claude-code install` (add `--dry-run` to see the
+changes first). Without the plugin, it adds to
 `~/.claude/settings.json`, after a backup:
 
 - four hooks, all calling the installed `aw.py`: SessionStart, PreToolUse on `TaskUpdate`, PostToolUse on
@@ -493,6 +558,16 @@ incompatibly, the **minor** number for new features, the **patch** number for fi
 Everything aw installs (the opencode plugin, the omp extension, the `/tasks` and `/hand-off` commands, the `aw`
 command) records the version that wrote it, so re-running an installer says `updated from 1.0.0 to 1.1.0`.
 
+### 1.3.0 (2026-12-14)
+
+- Quick installer: `curl … install.sh | sh`, with `--claude-code`, `--opencode`, `--omp`, `--all`, `--command DIR`,
+  `--version`, `--dry-run`; checks the download against `SHA256SUMS`.
+- Claude Code plugin and marketplace in the repository (`/plugin install aw@aw`); with the plugin on, the settings
+  installer only adds the task-list switch and `aw install` leaves the skill to the plugin.
+- The skill follows the Agent Skills format (`compatibility`, `metadata.version`); `aw install` works with a skill
+  folder installed by `npx skills`.
+- `tools/release.py` keeps the generated files in step.
+
 ### 1.2.0 (2026-12-14)
 
 - Claude Code: changes made by a subagent are recorded under the subagent's name instead of `claude`.
@@ -522,10 +597,16 @@ command) records the version that wrote it, so re-running an installer says `upd
 python3 -m unittest discover -s tests          # from this folder; Backlog.md tests run if `backlog` is installed
 ```
 
-`SKILL.md` is generated from the `SKILL_MD` text in `aw.py`; edit it there, then
-`python3 skills/agents-workspace/scripts/aw.py skill > skills/agents-workspace/SKILL.md`. A test fails if the
-two differ. To release, change `AW_VERSION` in `aw.py` and add its section under [Versions](#versions); a test
-fails if the changelog does not name the current version. The opencode plugin and the omp extension are also embedded in `aw.py`; their TypeScript is
+Everything except `aw.py`, the README and the tests is generated: `SKILL.md` (from the `SKILL_MD` text in
+`aw.py`), the Claude Code plugin files, the version pinned in `install.sh` and `SHA256SUMS`. After changing
+`aw.py`, run `python3 tools/release.py`; a test fails if any of them is out of date.
+
+To release:
+
+1. change `AW_VERSION` in `aw.py` and add its section under [Versions](#versions) (a test checks it);
+2. `python3 tools/release.py`, then run the tests;
+3. commit, `git tag vX.Y.Z`, `git push && git push --tags`. `install.sh` downloads from the tag, so the tag
+   must exist before anyone runs the new installer. The opencode plugin and the omp extension are also embedded in `aw.py`; their TypeScript is
 type-checked and exercised with a simulated host during development.
 
 ## Design choices

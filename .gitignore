@@ -1,0 +1,3 @@
+__pycache__/
+# local migration preview: holds a private workspace, never publish
+dry-run/

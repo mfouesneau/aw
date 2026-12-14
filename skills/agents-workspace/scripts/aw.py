@@ -34,7 +34,7 @@ try:  # PyYAML is optional; a small built-in parser covers Backlog.md files.
 except Exception:  # pragma: no cover
     _yaml = None
 
-AW_VERSION = "1.2.0"  # major: incompatible command or format change; minor: features; patch: fixes
+AW_VERSION = "1.3.0"  # major: incompatible command or format change; minor: features; patch: fixes
 AW_FORMAT = 2
 BACKLOG_FORMAT_VERSION = "1.57.4"
 WS_DIR = ".agents-workspace"
@@ -599,6 +599,10 @@ description: >-
   written only through the aw script. Use at the start of any multi-step or multi-session work in a
   project, whenever you create, claim, update or finish a task, when the user changes a task, and
   when resuming work on another machine or in another harness.
+compatibility: Needs Python 3.8 or newer (standard library only), on macOS or Linux.
+metadata:
+  version: "__AW_VERSION__"
+  homepage: "https://github.com/mfouesneau/aw"
 ---
 
 # Agents workspace (format 2)
@@ -719,6 +723,7 @@ aw checks the workspace format on every command. If it reports an older setup (f
 folder), an unmarked workspace, or a format newer than itself, it refuses to write. Do not work around this
 and do not convert anything yourself: tell the user what aw said.
 """
+SKILL_MD = SKILL_MD.replace("__AW_VERSION__", AW_VERSION)
 
 
 WORKSPACE_MD = """---
@@ -800,6 +805,16 @@ def _is_aw_skill(folder):
 
 
 AW_COMMAND_MARK = "# aw command, written by `aw install command`"
+AW_REPO = "mfouesneau/aw"
+
+
+def claude_plugin_enabled(settings):
+    """True when Claude Code's settings enable the aw plugin (enabledPlugins "aw@<marketplace>": true)."""
+    try:
+        cfg = json.loads(Path(settings).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return any(k.split("@")[0] == "aw" and v for k, v in (cfg.get("enabledPlugins") or {}).items())
 
 
 def install_command(args):
@@ -846,6 +861,8 @@ def cmd_install(args):
         return install_command(args)
     home = Path(os.path.expanduser(args.home or "~"))
     target = home / ".agents" / "skills" / "agents-workspace"
+    if target.is_symlink() and _is_aw_skill(target):
+        target = Path(os.path.realpath(target))  # a link made by another installer (npx skills): update what it points at
     script = target / "scripts" / "aw.py"
     stamp = _dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     plan = []  # (description, action)
@@ -865,9 +882,15 @@ def cmd_install(args):
             os.chmod(str(script), 0o755)
         plan.append(("aw %s in %s (%s)" % (AW_VERSION, target, _change_word(script, "new")), put))
 
-    # Claude Code: a link, only when Claude Code is there
+    # Claude Code: a link, only when Claude Code is there and the aw plugin is not (it brings the skill itself)
     claude = home / ".claude"
-    if claude.is_dir():
+    plugin = claude.is_dir() and claude_plugin_enabled(claude / "settings.json")
+    if plugin:
+        link = claude / "skills" / "agents-workspace"
+        if link.is_symlink() and _is_aw_skill(link):
+            plan.append(("removed the Claude Code link %s: the aw plugin brings the skill" % link,
+                         lambda link=link: link.unlink()))
+    elif claude.is_dir():
         link = claude / "skills" / "agents-workspace"
         if link.is_symlink():
             if Path(os.path.realpath(link)) != target.resolve() if target.exists() else True:
@@ -906,7 +929,8 @@ def cmd_install(args):
         print("  run it as: python3 %s install command --path DIR" % script)
     found = []
     if claude.is_dir():
-        found.append(("Claude Code", "aw hook claude-code install"))
+        found.append(("Claude Code", "aw hook claude-code install" + (" (the aw plugin is on: this only adds the "
+                                                                       "task-list switch)" if plugin else "")))
     if (home / ".config" / "opencode").is_dir():
         found.append(("opencode / OpenChamber", "aw hook opencode install"))
     if (home / ".omp").is_dir():
@@ -915,6 +939,9 @@ def cmd_install(args):
         print("\nHarnesses found; connect each one you use (each makes a backup and is safe to re-run):")
         for name, c in found:
             print("  %-24s %s" % (name, c))
+    if claude.is_dir() and not plugin:
+        print("\nClaude Code can also take aw as a plugin (hooks, commands and skill in one, no settings edit):\n"
+              "  /plugin marketplace add %s\n  /plugin install aw@aw" % AW_REPO)
     if (home / ".hermes").is_dir():
         print("\nHermes: add the shared skills folder to ~/.hermes/config.yaml:\n  skills:\n    external_dirs:\n"
               "      - ~/.agents/skills")
@@ -2627,6 +2654,38 @@ CLAUDE_SETTINGS = {
 }
 
 
+PLUGIN_SCRIPT = "${CLAUDE_PLUGIN_ROOT}/skills/agents-workspace/scripts/aw.py"
+PLUGIN_DESCRIPTION = ("Shared, traceable task record for agents and you: the agents-workspace skill, hooks that keep "
+                      "Claude Code's task list in step with it, and /aw:tasks and /aw:hand-off.")
+
+
+def claude_plugin_files():
+    """{path in the repo: text} for the Claude Code plugin and its marketplace (the repo root is both)."""
+    base = 'python3 "%s" hook claude-code' % PLUGIN_SCRIPT
+    hooks = json.loads(json.dumps(CLAUDE_SETTINGS["hooks"]))
+    for groups in hooks.values():
+        for g in groups:
+            for h in g["hooks"]:
+                h["command"] = h["command"] % base
+    author = {"name": "Morgan Fouesneau", "url": "https://github.com/mfouesneau"}
+    plugin = {"name": "aw", "displayName": "aw (agents workspace)", "version": AW_VERSION,
+              "description": PLUGIN_DESCRIPTION, "author": author,
+              "homepage": "https://github.com/%s" % AW_REPO, "repository": "https://github.com/%s" % AW_REPO,
+              "keywords": ["tasks", "agents", "backlog", "journal", "hand-off"]}
+    market = {"name": "aw", "owner": author,
+              "plugins": [{"name": "aw", "source": "./", "description": PLUGIN_DESCRIPTION, "version": AW_VERSION}]}
+    return {
+        ".claude-plugin/plugin.json": json.dumps(plugin, indent=2) + "\n",
+        ".claude-plugin/marketplace.json": json.dumps(market, indent=2) + "\n",
+        "hooks/hooks.json": json.dumps({"hooks": hooks}, indent=2) + "\n",
+        "commands/tasks.md": tasks_command(PLUGIN_SCRIPT, "claude-code"),
+        "commands/hand-off.md": handoff_command(PLUGIN_SCRIPT, "claude-code"),
+        "bin/aw": ('#!/bin/sh\n# aw on the PATH of Claude Code\'s Bash tool while the aw plugin is enabled (%s%s)\n'
+                   'exec python3 "$(dirname "$0")/../skills/agents-workspace/scripts/aw.py" "$@"\n'
+                   % (VERSION_TAG, AW_VERSION)),
+    }
+
+
 def install_claude_settings(block, args):
     """Merge the aw hooks and env into a Claude Code settings.json: backup first, only add what is missing."""
     path = Path(os.path.expanduser(args.settings or "~/.claude/settings.json"))
@@ -2639,12 +2698,30 @@ def install_claude_settings(block, args):
             raise AwError("%s is not valid JSON (%s); nothing changed" % (path, e))
     merged = json.loads(json.dumps(current))
     added = []
+    if any(k.split("@")[0] == "aw" and v for k, v in (current.get("enabledPlugins") or {}).items()):
+        # the aw plugin brings the hooks and commands; settings hooks would run every hook twice
+        block = {"env": block["env"], "hooks": {}}
+        for event in list(merged.get("hooks") or {}):
+            groups = []
+            for g in merged["hooks"][event] or []:
+                hs = [h for h in g.get("hooks") or [] if not ("aw.py" in str(h.get("command", ""))
+                                                               and " hook claude-code " in str(h.get("command", "")))]
+                if len(hs) != len(g.get("hooks") or []):
+                    added.append("removed the %s hook from settings: the aw plugin has it" % event)
+                if hs:
+                    groups.append(dict(g, hooks=hs))
+            if groups:
+                merged["hooks"][event] = groups
+            else:
+                del merged["hooks"][event]
+        if "hooks" in merged and not merged["hooks"]:
+            del merged["hooks"]
     env = merged.setdefault("env", {})
     for k, v in block["env"].items():
         if k not in env:
             env[k] = v
             added.append("env %s=%s" % (k, v))
-    hooks = merged.setdefault("hooks", {})
+    hooks = merged.setdefault("hooks", {}) if block["hooks"] else {}
     for event, groups in block["hooks"].items():
         existing = hooks.setdefault(event, [])
         have = json.dumps(existing)
@@ -3970,6 +4047,8 @@ def cmd_uninstall(args):
                      if any(x.startswith(k) for x in kept))
     run_plan(plan, kept, args.dry_run, "aw is not installed for this user; nothing to remove",
              "aw uninstall %s" % flags)
+    if claude.is_dir() and claude_plugin_enabled(claude / "settings.json"):
+        print("\nThe aw Claude Code plugin is still enabled; remove it in Claude Code with /plugin uninstall aw@aw")
     if plan and not args.dry_run:
         print("\nProject workspaces (.agents-workspace/) were not touched. Hermes: remove ~/.agents/skills from "
               "skills.external_dirs in ~/.hermes/config.yaml if nothing else uses it.")
