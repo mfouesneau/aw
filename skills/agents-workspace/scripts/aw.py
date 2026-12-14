@@ -34,7 +34,7 @@ try:  # PyYAML is optional; a small built-in parser covers Backlog.md files.
 except Exception:  # pragma: no cover
     _yaml = None
 
-AW_VERSION = "1.3.0"  # major: incompatible command or format change; minor: features; patch: fixes
+AW_VERSION = "1.3.1"  # major: incompatible command or format change; minor: features; patch: fixes
 AW_FORMAT = 2
 BACKLOG_FORMAT_VERSION = "1.57.4"
 WS_DIR = ".agents-workspace"
@@ -645,7 +645,9 @@ Each write creates the task change, a comment on the task and one journal line t
 ## Rules
 
 1. **Change tasks only through aw.** Never edit task files or the journal by hand. The user may edit
-   on the Backlog.md board; `aw round` records those edits.
+   on the Backlog.md board; `aw round` records those edits. Only when aw cannot run at all (not installed,
+   or failing) may you edit a task file directly: say so to the user, change only what is needed, and the next
+   `aw round` records it as a direct edit.
 2. **Start with `aw round`.** Before acting, read what changed since your last round, including the user's changes.
 3. **Claim before working:** `aw set <task> -a <you> -s "In Progress"`. Do not change a task another agent
    has in progress; comment on it instead.

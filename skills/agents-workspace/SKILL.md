@@ -8,7 +8,7 @@ description: >-
 license: BSD-3-Clause
 compatibility: Needs Python 3.8 or newer (standard library only), on macOS or Linux.
 metadata:
-  version: "1.3.0"
+  version: "1.3.1"
   homepage: "https://github.com/mfouesneau/aw"
 ---
 
@@ -51,7 +51,9 @@ Each write creates the task change, a comment on the task and one journal line t
 ## Rules
 
 1. **Change tasks only through aw.** Never edit task files or the journal by hand. The user may edit
-   on the Backlog.md board; `aw round` records those edits.
+   on the Backlog.md board; `aw round` records those edits. Only when aw cannot run at all (not installed,
+   or failing) may you edit a task file directly: say so to the user, change only what is needed, and the next
+   `aw round` records it as a direct edit.
 2. **Start with `aw round`.** Before acting, read what changed since your last round, including the user's changes.
 3. **Claim before working:** `aw set <task> -a <you> -s "In Progress"`. Do not change a task another agent
    has in progress; comment on it instead.

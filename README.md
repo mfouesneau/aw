@@ -1,6 +1,6 @@
 # aw: a shared, traceable task record for AI agents and you
 
-Version 1.3.0 (`aw --version`). See [Versions](#versions).
+Version 1.3.1 (`aw --version`). See [Versions](#versions).
 
 `aw` keeps a project's agent work (tasks, decisions, notes and a journal of every change) in one private
 folder, `.agents-workspace/`, and makes every coding harness you use read and write it the same way.
@@ -90,7 +90,7 @@ curl -fsSL https://raw.githubusercontent.com/mfouesneau/aw/main/install.sh | sh 
 | `--version X` | Installs release X instead of the one the script names |
 | `--dry-run` | Shows what would be done, changes nothing |
 
-It needs python3 3.8+ and curl or wget. It downloads `aw.py` from the release tag (`v1.3.0`), checks it against
+It needs python3 3.8+ and curl or wget. It downloads `aw.py` from the release tag (`v1.3.1`), checks it against
 `SHA256SUMS`, then runs aw's own installers, so everything below applies. To read it first:
 `curl -fsSL …/install.sh -o install.sh; less install.sh; sh install.sh`.
 
@@ -557,6 +557,11 @@ incompatibly, the **minor** number for new features, the **patch** number for fi
 
 Everything aw installs (the opencode plugin, the omp extension, the `/tasks` and `/hand-off` commands, the `aw`
 command) records the version that wrote it, so re-running an installer says `updated from 1.0.0 to 1.1.0`.
+
+### 1.3.1 (2026-12-14)
+
+- Skill rule 1: when aw cannot run at all, an agent may edit a task file directly, tells the user, and the
+  next `aw round` records it as a direct edit.
 
 ### 1.3.0 (2026-12-14)
 
