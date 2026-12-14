@@ -9,6 +9,7 @@
   },
   "homepage": "https://github.com/mfouesneau/aw",
   "repository": "https://github.com/mfouesneau/aw",
+  "license": "BSD-3-Clause",
   "keywords": [
     "tasks",
     "agents",

@@ -599,6 +599,7 @@ description: >-
   written only through the aw script. Use at the start of any multi-step or multi-session work in a
   project, whenever you create, claim, update or finish a task, when the user changes a task, and
   when resuming work on another machine or in another harness.
+license: BSD-3-Clause
 compatibility: Needs Python 3.8 or newer (standard library only), on macOS or Linux.
 metadata:
   version: "__AW_VERSION__"
@@ -2671,9 +2672,12 @@ def claude_plugin_files():
     plugin = {"name": "aw", "displayName": "aw (agents workspace)", "version": AW_VERSION,
               "description": PLUGIN_DESCRIPTION, "author": author,
               "homepage": "https://github.com/%s" % AW_REPO, "repository": "https://github.com/%s" % AW_REPO,
-              "keywords": ["tasks", "agents", "backlog", "journal", "hand-off"]}
+              "license": "BSD-3-Clause", "keywords": ["tasks", "agents", "backlog", "journal", "hand-off"]}
     market = {"name": "aw", "owner": author,
-              "plugins": [{"name": "aw", "source": "./", "description": PLUGIN_DESCRIPTION, "version": AW_VERSION}]}
+              "description": "aw: one private, traceable record of tasks, decisions and a journal for every agent "
+                             "and harness in a project",
+              "plugins": [{"name": "aw", "source": "./", "description": PLUGIN_DESCRIPTION, "version": AW_VERSION,
+                          "license": "BSD-3-Clause"}]}
     return {
         ".claude-plugin/plugin.json": json.dumps(plugin, indent=2) + "\n",
         ".claude-plugin/marketplace.json": json.dumps(market, indent=2) + "\n",

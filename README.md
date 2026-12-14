@@ -609,6 +609,10 @@ To release:
    must exist before anyone runs the new installer. The opencode plugin and the omp extension are also embedded in `aw.py`; their TypeScript is
 type-checked and exercised with a simulated host during development.
 
+## License
+
+BSD 3-Clause; see [LICENSE](LICENSE). Contributors follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+
 ## Design choices
 
 | Choice | Why |

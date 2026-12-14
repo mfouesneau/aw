@@ -1325,6 +1325,7 @@ class TestRelease(unittest.TestCase):
         self.assertTrue(0 < len(fm["compatibility"]) <= 500)
         self.assertTrue(all(isinstance(k, str) and isinstance(v, str) for k, v in fm["metadata"].items()))
         self.assertEqual(fm["metadata"]["version"], aw.AW_VERSION)
+        self.assertEqual(fm["license"], "BSD-3-Clause")
         self.assertLess(len(body.splitlines()), 500)
 
 
