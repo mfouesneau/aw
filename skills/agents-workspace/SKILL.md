@@ -8,7 +8,7 @@ description: >-
 license: BSD-3-Clause
 compatibility: Needs Python 3.8 or newer (standard library only), on macOS or Linux.
 metadata:
-  version: "1.3.1"
+  version: "1.4.0"
   homepage: "https://github.com/mfouesneau/aw"
 ---
 
@@ -41,7 +41,8 @@ Every write needs who and where: `--by <your agent id, or user>` and `--harness 
 | `aw set <task> -s "<status>" [-m "<why>"]` | Change status, owner (`-a`), title, labels, dependencies, acceptance (`--check-ac N`), notes (`--append-notes`), summary (`--summary`) |
 | `aw comment <task> "<text>"` | Progress, findings, questions on a task |
 | `aw obsolete <task> --reason "<why>"` | Drop a task: keeps its history and reason, moves it to the archive |
-| `aw doc "<title>"`, `aw decision "<title>" --text "<decision>"` | Project docs and decisions |
+| `aw doc "<title>" --file <draft>` / `aw doc <doc-id> --file <draft> -m "<why>"` | Create / revise a project doc (designs, plans) |
+| `aw decision "<title>" --text "<decision>"` / `aw decision <id> --status accepted` | Create / update a decision |
 | `aw check` | Validate all files and look for sync conflicts; exit 1 on problems |
 | `aw renumber <id> --file <file>` | Give one of two files that share an ID (made on two machines) a new ID |
 | `aw journal --task <task>` | History of one task |
@@ -52,8 +53,8 @@ Each write creates the task change, a comment on the task and one journal line t
 
 1. **Change tasks only through aw.** Never edit task files or the journal by hand. The user may edit
    on the Backlog.md board; `aw round` records those edits. Only when aw cannot run at all (not installed,
-   or failing) may you edit a task file directly: say so to the user, change only what is needed, and the next
-   `aw round` records it as a direct edit.
+   or failing) may you edit a workspace file directly (a task, a doc, a decision), at the path and with the file
+   name aw would use: say so to the user, change only what is needed, and the next `aw round` records it.
 2. **Start with `aw round`.** Before acting, read what changed since your last round, including the user's changes.
 3. **Claim before working:** `aw set <task> -a <you> -s "In Progress"`. Do not change a task another agent
    has in progress; comment on it instead.
@@ -65,17 +66,21 @@ Each write creates the task change, a comment on the task and one journal line t
    task ID first (`TASK-12 Fit the curve`); the full board is `aw board` (the user's `/tasks`). Apply every change made in that list back through aw before the round ends and
    before the session ends. The files win on any conflict.
 7. **Diagrams for structure.** In plans, designs and reports, show flows, architectures, dependencies and
-   comparisons as diagrams: Mermaid in Markdown by default, SVG only when Mermaid cannot draw it.
-8. **Statuses:** Unknown (imported, state not recorded: ask the user), To Do, In Progress,
+   comparisons as diagrams: Mermaid in Markdown by default, something richer (SVG, Graphviz, TikZ) only when
+   Mermaid cannot draw it. Load the `diagrams` skill when you have it.
+8. **Designs, plans and decisions are workspace docs.** Write a draft in your own folder, then
+   `aw doc "<title>" --file <draft>`; revise with `aw doc <doc-id> --file <draft> -m "<why>"`. A choice that should
+   last is `aw decision`. A plan's steps are aw tasks.
+9. **Statuses:** Unknown (imported, state not recorded: ask the user), To Do, In Progress,
    Blocked (waiting on a task or something outside), Help Needed (waiting on the user), Done (finished and
    checked). A dropped task is not a status: use `aw obsolete` with a reason.
    Unknown and Help Needed put `@user` first in the assignees with the label `needs-user`; aw does this and
    undoes it when the task moves on. `aw list --owner user` is the user's inbox. If the user is the blocker,
    use Help Needed, not Blocked.
-9. **Scratch notes** go in `agents/<your id>/notes.md`. Nothing there may be needed to resume.
-10. **Hand off before you stop** (and whenever the user runs `/hand-off`): run `aw handoff --by <you> --harness
+10. **Scratch notes** go in `agents/<your id>/notes.md`. Nothing there may be needed to resume.
+11. **Hand off before you stop** (and whenever the user runs `/hand-off`): run `aw handoff --by <you> --harness
     <harness>` and follow its steps, so the workspace alone says where every task stands and what comes next.
-11. **Sync conflicts are the user's call.** When aw reports sync conflicts (conflict copies, git markers or one
+12. **Sync conflicts are the user's call.** When aw reports sync conflicts (conflict copies, git markers or one
     ID on two files, after the workspace was copied or synced between machines), aw refuses writes. Show the
     user `aw check` and its fixes; do not merge or delete files yourself unless they ask. When the session
     says the workspace was last written on another machine, mention it before you change tasks.

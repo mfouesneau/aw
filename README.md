@@ -1,6 +1,6 @@
 # aw: a shared, traceable task record for AI agents and you
 
-Version 1.3.1 (`aw --version`). See [Versions](#versions).
+Version 1.4.0 (`aw --version`). See [Versions](#versions).
 
 `aw` keeps a project's agent work (tasks, decisions, notes and a journal of every change) in one private
 folder, `.agents-workspace/`, and makes every coding harness you use read and write it the same way.
@@ -57,7 +57,7 @@ install.sh          the quick installer (curl … | sh)
 .claude-plugin/     the Claude Code plugin and its marketplace entry; with hooks/, commands/, bin/
 SHA256SUMS          checksums install.sh verifies
 tools/release.py    regenerates everything above from aw.py
-tests/test_aw.py    101 tests, including Backlog.md compatibility and every harness bridge
+tests/test_aw.py    103 tests, including Backlog.md compatibility and every harness bridge
 ```
 
 `aw.py` is self-contained: it carries the skill text, the harness hooks, the opencode plugin and the oh-my-pi
@@ -90,7 +90,7 @@ curl -fsSL https://raw.githubusercontent.com/mfouesneau/aw/main/install.sh | sh 
 | `--version X` | Installs release X instead of the one the script names |
 | `--dry-run` | Shows what would be done, changes nothing |
 
-It needs python3 3.8+ and curl or wget. It downloads `aw.py` from the release tag (`v1.3.1`), checks it against
+It needs python3 3.8+ and curl or wget. It downloads `aw.py` from the release tag (`v1.4.0`), checks it against
 `SHA256SUMS`, then runs aw's own installers, so everything below applies. To read it first:
 `curl -fsSL …/install.sh -o install.sh; less install.sh; sh install.sh`.
 
@@ -418,8 +418,13 @@ To finish a task properly: `aw set TASK-12 --check-ac 1 --check-ac 2 --summary "
 
 | Command | Does |
 |---|---|
-| `aw doc "Title" --text "..."` | A document in `backlog/docs/` |
-| `aw decision "Title" --text "decision" [--context …] [--consequences …] [--status accepted]` | A decision record in `backlog/decisions/` |
+| `aw doc "Title" [--text "..." \| --file draft.md]` | A document in `backlog/docs/`; prints its id (`doc-3`) |
+| `aw doc doc-3 (--text "..." \| --file draft.md) [--title "New title"] [-m why]` | Replace a document's text (and title); one journal line |
+| `aw decision "Title" --text "decision" [--context …] [--consequences …] [--status accepted]` | A decision record in `backlog/decisions/`; `--file` takes the whole text from a file |
+| `aw decision decision-2 [--status accepted] [--text …] [--context …] [--consequences …] [-m why]` | Update a decision: its status or any section |
+
+Designs and plans are docs. Agents write a draft in their own folder (`.agents-workspace/agents/<name>/`), then
+register it with `aw doc … --file`, and revise it the same way, so every version has a journal line.
 
 ### Other
 
@@ -557,6 +562,13 @@ incompatibly, the **minor** number for new features, the **patch** number for fi
 
 Everything aw installs (the opencode plugin, the omp extension, the `/tasks` and `/hand-off` commands, the `aw`
 command) records the version that wrote it, so re-running an installer says `updated from 1.0.0 to 1.1.0`.
+
+### 1.4.0 (2026-12-14)
+
+- `aw doc` and `aw decision` update an existing doc or decision when given its id (`aw doc doc-3 --file draft.md
+  -m why`), and take their text from a file with `--file`.
+- Skill: designs, plans and decisions are workspace docs (new rule 8); diagrams may go beyond Mermaid (SVG,
+  Graphviz, TikZ) and use the `diagrams` skill when installed; the hand-edit fallback covers docs and decisions.
 
 ### 1.3.1 (2026-12-14)
 

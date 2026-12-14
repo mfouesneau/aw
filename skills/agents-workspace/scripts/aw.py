@@ -34,7 +34,7 @@ try:  # PyYAML is optional; a small built-in parser covers Backlog.md files.
 except Exception:  # pragma: no cover
     _yaml = None
 
-AW_VERSION = "1.3.1"  # major: incompatible command or format change; minor: features; patch: fixes
+AW_VERSION = "1.4.0"  # major: incompatible command or format change; minor: features; patch: fixes
 AW_FORMAT = 2
 BACKLOG_FORMAT_VERSION = "1.57.4"
 WS_DIR = ".agents-workspace"
@@ -635,7 +635,8 @@ Every write needs who and where: `--by <your agent id, or user>` and `--harness 
 | `aw set <task> -s "<status>" [-m "<why>"]` | Change status, owner (`-a`), title, labels, dependencies, acceptance (`--check-ac N`), notes (`--append-notes`), summary (`--summary`) |
 | `aw comment <task> "<text>"` | Progress, findings, questions on a task |
 | `aw obsolete <task> --reason "<why>"` | Drop a task: keeps its history and reason, moves it to the archive |
-| `aw doc "<title>"`, `aw decision "<title>" --text "<decision>"` | Project docs and decisions |
+| `aw doc "<title>" --file <draft>` / `aw doc <doc-id> --file <draft> -m "<why>"` | Create / revise a project doc (designs, plans) |
+| `aw decision "<title>" --text "<decision>"` / `aw decision <id> --status accepted` | Create / update a decision |
 | `aw check` | Validate all files and look for sync conflicts; exit 1 on problems |
 | `aw renumber <id> --file <file>` | Give one of two files that share an ID (made on two machines) a new ID |
 | `aw journal --task <task>` | History of one task |
@@ -646,8 +647,8 @@ Each write creates the task change, a comment on the task and one journal line t
 
 1. **Change tasks only through aw.** Never edit task files or the journal by hand. The user may edit
    on the Backlog.md board; `aw round` records those edits. Only when aw cannot run at all (not installed,
-   or failing) may you edit a task file directly: say so to the user, change only what is needed, and the next
-   `aw round` records it as a direct edit.
+   or failing) may you edit a workspace file directly (a task, a doc, a decision), at the path and with the file
+   name aw would use: say so to the user, change only what is needed, and the next `aw round` records it.
 2. **Start with `aw round`.** Before acting, read what changed since your last round, including the user's changes.
 3. **Claim before working:** `aw set <task> -a <you> -s "In Progress"`. Do not change a task another agent
    has in progress; comment on it instead.
@@ -659,17 +660,21 @@ Each write creates the task change, a comment on the task and one journal line t
    task ID first (`TASK-12 Fit the curve`); the full board is `aw board` (the user's `/tasks`). Apply every change made in that list back through aw before the round ends and
    before the session ends. The files win on any conflict.
 7. **Diagrams for structure.** In plans, designs and reports, show flows, architectures, dependencies and
-   comparisons as diagrams: Mermaid in Markdown by default, SVG only when Mermaid cannot draw it.
-8. **Statuses:** Unknown (imported, state not recorded: ask the user), To Do, In Progress,
+   comparisons as diagrams: Mermaid in Markdown by default, something richer (SVG, Graphviz, TikZ) only when
+   Mermaid cannot draw it. Load the `diagrams` skill when you have it.
+8. **Designs, plans and decisions are workspace docs.** Write a draft in your own folder, then
+   `aw doc "<title>" --file <draft>`; revise with `aw doc <doc-id> --file <draft> -m "<why>"`. A choice that should
+   last is `aw decision`. A plan's steps are aw tasks.
+9. **Statuses:** Unknown (imported, state not recorded: ask the user), To Do, In Progress,
    Blocked (waiting on a task or something outside), Help Needed (waiting on the user), Done (finished and
    checked). A dropped task is not a status: use `aw obsolete` with a reason.
    Unknown and Help Needed put `@user` first in the assignees with the label `needs-user`; aw does this and
    undoes it when the task moves on. `aw list --owner user` is the user's inbox. If the user is the blocker,
    use Help Needed, not Blocked.
-9. **Scratch notes** go in `agents/<your id>/notes.md`. Nothing there may be needed to resume.
-10. **Hand off before you stop** (and whenever the user runs `/hand-off`): run `aw handoff --by <you> --harness
+10. **Scratch notes** go in `agents/<your id>/notes.md`. Nothing there may be needed to resume.
+11. **Hand off before you stop** (and whenever the user runs `/hand-off`): run `aw handoff --by <you> --harness
     <harness>` and follow its steps, so the workspace alone says where every task stands and what comes next.
-11. **Sync conflicts are the user's call.** When aw reports sync conflicts (conflict copies, git markers or one
+12. **Sync conflicts are the user's call.** When aw reports sync conflicts (conflict copies, git markers or one
     ID on two files, after the workspace was copied or synced between machines), aw refuses writes. Show the
     user `aw check` and its fixes; do not merge or delete files yourself unless they ask. When the session
     says the workspace was last written on another machine, mention it before you change tasks.
@@ -1543,29 +1548,96 @@ def cmd_handoff(args):
     return 0
 
 
+def _doc_text(args):
+    """--file wins over --text; None when neither was given."""
+    if getattr(args, "file", None):
+        try:
+            return Path(os.path.expanduser(args.file)).read_text(encoding="utf-8")
+        except OSError as e:
+            raise AwError("cannot read %s: %s" % (args.file, e))
+    return args.text
+
+
+def _find_doc(ws, folder, did):
+    d = ws.bl / folder
+    hits = [p for p in d.glob("*.md") if (_front_id(p) or "").lower() == did.lower()] if d.exists() else []
+    if not hits:
+        raise AwError("no %s with id %s in %s" % (folder[:-1], did, d))
+    return hits[0]
+
+
+def _set_section(body, name, text):
+    begin, end = "<!-- SECTION:%s:BEGIN -->" % name, "<!-- SECTION:%s:END -->" % name
+    if begin in body and end in body:
+        a, b = body.index(begin) + len(begin), body.index(end)
+        return body[:a] + "\n" + text.strip() + "\n" + body[b:]
+    return body.rstrip("\n") + "\n\n## %s\n\n%s\n%s\n%s\n" % (name.title(), begin, text.strip(), end)
+
+
 def cmd_doc(args, kind):
+    """Create a doc or decision, or update one when the first argument is its id (doc-3, decision-2)."""
     ws = Workspace.find()
     who, harness = actor(args)
     folder = "docs" if kind == "doc" else "decisions"
+    text = _doc_text(args)
     with ws.lock():
         d = ws.bl / folder
         d.mkdir(parents=True, exist_ok=True)
-        nums = [int(m.group(1)) for p in d.glob("*.md")
-                for m in [re.match(r"^%s-(\d+)" % kind, p.name)] if m]
-        did = "%s-%d" % (kind, max(nums, default=0) + 1)
         when = now_iso()
-        if kind == "doc":
-            fm = {"id": did, "title": args.title, "type": "other", "created_date": when}
-            body = "\n" + (args.text.strip() + "\n" if args.text else "")
-        else:
-            fm = {"id": did, "title": args.title, "date": when, "status": args.status or "proposed"}
-            body = ("## Context\n\n<!-- SECTION:CONTEXT:BEGIN -->\n%s\n<!-- SECTION:CONTEXT:END -->\n\n"
-                    "## Decision\n\n<!-- SECTION:DECISION:BEGIN -->\n%s\n<!-- SECTION:DECISION:END -->\n\n"
-                    "## Consequences\n\n<!-- SECTION:CONSEQUENCES:BEGIN -->\n%s\n<!-- SECTION:CONSEQUENCES:END -->\n"
-                    % (args.context or "", args.text or "", args.consequences or ""))
-        path = d / ("%s - %s.md" % (did, slugify(args.title)))
-        atomic_write(path, join_doc(fm, body))
-        line = ws.journal(who, harness, did, "created %s: %s" % (kind, args.title), when)
+        if re.match(r"^%s-\d+$" % kind, args.title, re.I):  # update
+            path = _find_doc(ws, folder, args.title)
+            fm, body = split_doc(path.read_text(encoding="utf-8"))
+            changed = []
+            if kind == "doc":
+                if text is None:
+                    raise AwError("say what changes: --file FILE or --text TEXT")
+                body = "\n" + text.strip() + "\n"
+                changed.append("text")
+            else:
+                if getattr(args, "file", None):
+                    body = "\n" + text.strip() + "\n"
+                    changed.append("text")
+                else:
+                    for name, value in (("CONTEXT", args.context), ("DECISION", args.text),
+                                        ("CONSEQUENCES", args.consequences)):
+                        if value is not None:
+                            body = _set_section(body, name, value)
+                            changed.append(name.lower())
+                if args.status and args.status != fm.get("status"):
+                    changed.append("status: %s -> %s" % (fm.get("status"), args.status))
+                    fm["status"] = args.status
+                if not changed:
+                    raise AwError("say what changes: --file, --text, --context, --consequences or --status")
+            if getattr(args, "title_new", None):
+                fm["title"] = args.title_new
+            fm["updated_date"] = when
+            target = path.with_name("%s - %s.md" % (fm["id"], slugify(str(fm["title"]))))
+            atomic_write(target, join_doc(fm, body))
+            if target != path:
+                os.unlink(str(path))
+            did = fm["id"]
+            change = "updated %s %s (%s)%s" % (kind, fm["title"], ", ".join(changed),
+                                              (". " + args.message) if args.message else "")
+        else:  # create
+            nums = [int(m.group(1)) for p in d.glob("*.md")
+                    for m in [re.match(r"^%s-(\d+)" % kind, p.name)] if m]
+            did = "%s-%d" % (kind, max(nums, default=0) + 1)
+            if kind == "doc":
+                fm = {"id": did, "title": args.title, "type": "other", "created_date": when}
+                body = "\n" + (text.strip() + "\n" if text else "")
+            elif getattr(args, "file", None):
+                fm = {"id": did, "title": args.title, "date": when, "status": args.status or "proposed"}
+                body = "\n" + text.strip() + "\n"
+            else:
+                fm = {"id": did, "title": args.title, "date": when, "status": args.status or "proposed"}
+                body = ("## Context\n\n<!-- SECTION:CONTEXT:BEGIN -->\n%s\n<!-- SECTION:CONTEXT:END -->\n\n"
+                        "## Decision\n\n<!-- SECTION:DECISION:BEGIN -->\n%s\n<!-- SECTION:DECISION:END -->\n\n"
+                        "## Consequences\n\n<!-- SECTION:CONSEQUENCES:BEGIN -->\n%s\n<!-- SECTION:CONSEQUENCES:END -->\n"
+                        % (args.context or "", text or "", args.consequences or ""))
+            path = d / ("%s - %s.md" % (did, slugify(args.title)))
+            atomic_write(path, join_doc(fm, body))
+            change = "created %s: %s" % (kind, args.title)
+        line = ws.journal(who, harness, did, change, when)
     print(did)
     print(line, file=sys.stderr)
     return 0
@@ -4216,17 +4288,23 @@ def build_parser():
     s.add_argument("--apply", action="store_true",
                    help="convert in place; originals are removed only after their legacy-v1 copies match")
 
-    s = sub.add_parser("doc", help="create a doc")
-    s.add_argument("title")
+    s = sub.add_parser("doc", help="create a doc, or update one: aw doc doc-3 --file draft.md -m why")
+    s.add_argument("title", help="the new doc's title, or the id of a doc to update (doc-3)")
     s.add_argument("--text")
+    s.add_argument("--file", help="take the text from this file (instead of --text)")
+    s.add_argument("--title", dest="title_new", help="update: rename the doc")
+    s.add_argument("-m", "--message", help="update: why (goes into the journal)")
     who(s)
 
-    s = sub.add_parser("decision", help="create a decision")
-    s.add_argument("title")
+    s = sub.add_parser("decision", help="create a decision, or update one: aw decision decision-2 --status accepted")
+    s.add_argument("title", help="the new decision's title, or the id of one to update (decision-2)")
     s.add_argument("--status", choices=["proposed", "accepted", "rejected", "superseded"])
     s.add_argument("--context")
     s.add_argument("--text", help="the decision")
     s.add_argument("--consequences")
+    s.add_argument("--file", help="the whole decision text from this file (instead of the sections)")
+    s.add_argument("--title", dest="title_new", help="update: rename the decision")
+    s.add_argument("-m", "--message", help="update: why (goes into the journal)")
     who(s)
     return p
 

@@ -1,3 +1,3 @@
 #!/bin/sh
-# aw on the PATH of Claude Code's Bash tool while the aw plugin is enabled (aw-version: 1.3.1)
+# aw on the PATH of Claude Code's Bash tool while the aw plugin is enabled (aw-version: 1.4.0)
 exec python3 "$(dirname "$0")/../skills/agents-workspace/scripts/aw.py" "$@"

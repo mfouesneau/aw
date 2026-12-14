@@ -1460,3 +1460,40 @@ class TestSkillsCliLayout(unittest.TestCase):
             self.assertTrue((home / ".agents" / "skills" / "agents-workspace").is_symlink())
         finally:
             shutil.rmtree(home, ignore_errors=True)
+
+
+class TestDocs(Base):
+    def test_doc_from_file_then_revised(self):
+        draft = self.dir / "draft.md"
+        draft.write_text("# Design\n\nFirst version.\n")
+        r = run(self.dir, "doc", "Design: fit pipeline", "--file", str(draft), "--by", "leonardo")
+        self.assertEqual(r.stdout.strip(), "doc-1")
+        path = next((self.ws.bl / "docs").glob("doc-1 - *.md"))
+        self.assertIn("First version.", path.read_text())
+        draft.write_text("# Design\n\nSecond version.\n")
+        run(self.dir, "doc", "doc-1", "--file", str(draft), "-m", "after review", "--by", "leonardo")
+        text = path.read_text()
+        self.assertIn("Second version.", text)
+        self.assertNotIn("First version.", text)
+        self.assertIn("updated_date:", text)
+        self.assertIn("| leonardo | test | doc-1 | updated doc Design: fit pipeline (text). after review", self.journal()[-1])
+        run(self.dir, "doc", "doc-1", "--title", "Design: fitting", "--text", "Third.", "--by", "leonardo")
+        self.assertTrue(next((self.ws.bl / "docs").glob("doc-1 - Design-fitting*.md")).exists())
+        self.assertEqual(len(list((self.ws.bl / "docs").glob("doc-1 *.md"))), 1)
+        r = run(self.dir, "doc", "doc-9", "--text", "x", "--by", "leonardo", check=False)
+        self.assertIn("no doc with id doc-9", r.stderr)
+        r = run(self.dir, "doc", "doc-1", "--by", "leonardo", check=False)
+        self.assertIn("say what changes", r.stderr)
+
+    def test_decision_update_sections_and_status(self):
+        run(self.dir, "decision", "Use Mermaid", "--text", "Mermaid by default", "--by", "user")
+        run(self.dir, "decision", "decision-1", "--status", "accepted", "--consequences", "SVG when needed",
+            "-m", "agreed", "--by", "user")
+        path = next((self.ws.bl / "decisions").glob("decision-1 - *.md"))
+        text = path.read_text()
+        self.assertIn("status: accepted", text)
+        self.assertIn("Mermaid by default", text)
+        self.assertIn("SVG when needed", text)
+        self.assertIn("updated decision Use Mermaid (consequences, status: proposed -> accepted). agreed",
+                      self.journal()[-1])
+        self.assertIn("ok", run(self.dir, "check").stdout)
