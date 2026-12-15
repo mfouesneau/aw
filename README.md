@@ -57,7 +57,7 @@ install.sh          the quick installer (curl … | sh)
 .claude-plugin/     the Claude Code plugin and its marketplace entry; with hooks/, commands/, bin/
 SHA256SUMS          checksums install.sh verifies
 tools/release.py    regenerates everything above from aw.py
-tests/test_aw.py    107 tests, including Backlog.md compatibility and every harness bridge
+tests/test_aw.py    108 tests, including Backlog.md compatibility and every harness bridge
 ```
 
 `aw.py` is self-contained: it carries the skill text, the harness hooks, the opencode plugin and the oh-my-pi
@@ -564,6 +564,12 @@ incompatibly, the **minor** number for new features, the **patch** number for fi
 
 Everything aw installs (the opencode plugin, the omp extension, the `/tasks` and `/hand-off` commands, the `aw`
 command) records the version that wrote it, so re-running an installer says `updated from 1.0.0 to 1.1.0`.
+
+### 1.6.1 (2026-12-15)
+
+- `aw archive` moves a family together: a task goes only with its parent and its subtasks, once every one of them
+  still on the board is Done and old enough. A Done subtask of an open task (a review's checked claim, say) stays
+  beside its parent; the run says how many Done tasks it kept back.
 
 ### 1.6.0 (2026-12-15)
 

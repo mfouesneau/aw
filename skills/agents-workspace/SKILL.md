@@ -8,7 +8,7 @@ description: >-
 license: BSD-3-Clause
 compatibility: Needs Python 3.8 or newer (standard library only), on macOS or Linux.
 metadata:
-  version: "1.6.0"
+  version: "1.6.1"
   homepage: "https://github.com/mfouesneau/aw"
 ---
 
@@ -41,7 +41,7 @@ Every write needs who and where: `--by <your agent id, or user>` and `--harness 
 | `aw set <task> -s "<status>" [-m "<why>"]` | Change status, owner (`-a`), title, labels, dependencies, acceptance (`--check-ac N`), notes (`--append-notes`), summary (`--summary`) |
 | `aw comment <task> '<text>'` / `aw comment <task> --file <path>` | Progress, findings, questions on a task |
 | `aw obsolete <task> --reason "<why>"` | Drop a task: keeps its history and reason, moves it to the archive |
-| `aw archive [--older-than DAYS] [--all] [--dry-run]` | Move Done tasks off the board (default: unchanged for 30 days); history kept |
+| `aw archive [--older-than DAYS] [--all] [--dry-run]` | Move Done tasks off the board (default: unchanged for 30 days), a task only with its parent and subtasks; history kept |
 | `aw doc "<title>" --file <draft>` / `aw doc <doc-id> --file <draft> -m "<why>"` | Create / revise a project doc (designs, plans) |
 | `aw decision "<title>" --text "<decision>"` / `aw decision <id> --status accepted` | Create / update a decision |
 | `aw check` | Validate all files and look for sync conflicts; exit 1 on problems |

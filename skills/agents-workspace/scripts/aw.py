@@ -34,7 +34,7 @@ try:  # PyYAML is optional; a small built-in parser covers Backlog.md files.
 except Exception:  # pragma: no cover
     _yaml = None
 
-AW_VERSION = "1.6.0"  # major: incompatible command or format change; minor: features; patch: fixes
+AW_VERSION = "1.6.1"  # major: incompatible command or format change; minor: features; patch: fixes
 AW_FORMAT = 2
 BACKLOG_FORMAT_VERSION = "1.57.4"
 WS_DIR = ".agents-workspace"
@@ -635,7 +635,7 @@ Every write needs who and where: `--by <your agent id, or user>` and `--harness 
 | `aw set <task> -s "<status>" [-m "<why>"]` | Change status, owner (`-a`), title, labels, dependencies, acceptance (`--check-ac N`), notes (`--append-notes`), summary (`--summary`) |
 | `aw comment <task> '<text>'` / `aw comment <task> --file <path>` | Progress, findings, questions on a task |
 | `aw obsolete <task> --reason "<why>"` | Drop a task: keeps its history and reason, moves it to the archive |
-| `aw archive [--older-than DAYS] [--all] [--dry-run]` | Move Done tasks off the board (default: unchanged for 30 days); history kept |
+| `aw archive [--older-than DAYS] [--all] [--dry-run]` | Move Done tasks off the board (default: unchanged for 30 days), a task only with its parent and subtasks; history kept |
 | `aw doc "<title>" --file <draft>` / `aw doc <doc-id> --file <draft> -m "<why>"` | Create / revise a project doc (designs, plans) |
 | `aw decision "<title>" --text "<decision>"` / `aw decision <id> --status accepted` | Create / update a decision |
 | `aw check` | Validate all files and look for sync conflicts; exit 1 on problems |
@@ -1155,30 +1155,57 @@ def cmd_obsolete(args):
 
 
 def cmd_archive(args):
-    """Move Done tasks (by default those unchanged for 30 days) to the archive; history and files are kept."""
+    """Move Done tasks off the board to the archive, a family at a time: a task goes only with its parent and its
+    subtasks, once every one of them still on the board is Done and (by default) unchanged for 30 days."""
     ws = Workspace.find()
     who, harness = actor(args)
     final = ws.statuses()[-1]
     cutoff = None if args.all else _dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(days=args.older_than)
     with ws.lock():
-        moved = []
-        for tid, (path, fm, body) in sorted(ws.load_tasks().items(), key=lambda kv: _id_key(kv[0])):
-            if "archive" in path.parts or fm.get("status") != final:
-                continue
+        tasks = ws.load_tasks()
+        on_board = {tid: v for tid, v in tasks.items() if "archive" not in v[0].parts}
+
+        def root(tid):
+            seen = set()
+            while tid not in seen:
+                seen.add(tid)
+                par = str((tasks.get(tid, (None, {}, None))[1]).get("parent_task_id") or "").upper()
+                if not par or par not in tasks:
+                    return tid
+                tid = par
+            return tid
+
+        def ready(fm):
+            if fm.get("status") != final:
+                return False
             when = _parse_when(fm.get("updated_date") or fm.get("created_date"))
-            if cutoff is not None and (when is None or when > cutoff):
+            return cutoff is None or (when is not None and when <= cutoff)
+
+        families = {}
+        for tid in on_board:
+            families.setdefault(root(tid), []).append(tid)
+        moved, held = [], 0
+        for fam in sorted(families.values(), key=lambda f: _id_key(min(f, key=_id_key))):
+            members = sorted(fam, key=_id_key)
+            if not all(ready(on_board[t][1]) for t in members):
+                held += sum(1 for t in members if ready(on_board[t][1]))
                 continue
-            moved.append(tid)
-            if args.dry_run:
-                print("would archive %s %s (Done, last changed %s)" % (tid, fm.get("title", ""),
-                                                                      str(fm.get("updated_date", "?"))[:10]))
-                continue
-            new_path = ws.bl / "archive" / "tasks" / path.name
-            print(record(ws, new_path, fm, body, who, harness,
-                         "archived (Done, last changed %s)" % str(fm.get("updated_date", "?"))[:10], None,
-                         old_path=path))
+            for tid in members:
+                path, fm, body = on_board[tid]
+                moved.append(tid)
+                if args.dry_run:
+                    print("would archive %s %s (Done, last changed %s)" % (tid, fm.get("title", ""),
+                                                                          str(fm.get("updated_date", "?"))[:10]))
+                    continue
+                new_path = ws.bl / "archive" / "tasks" / path.name
+                print(record(ws, new_path, fm, body, who, harness,
+                             "archived (Done, last changed %s)" % str(fm.get("updated_date", "?"))[:10], None,
+                             old_path=path))
     if not moved:
         print("nothing to archive" + ("" if args.all else " (no Done task unchanged for %d days)" % args.older_than))
+    if held:
+        print("%d Done task%s kept: their parent or a subtask is not ready yet (a family is archived together)"
+              % (held, "" if held == 1 else "s"))
     return 0
 
 
@@ -4349,7 +4376,8 @@ def build_parser():
     s.add_argument("--parent", help="only the subtasks of this task")
     s.add_argument("--json", action="store_true")
 
-    s = sub.add_parser("archive", help="move Done tasks to the archive (off the board), with a journal line each")
+    s = sub.add_parser("archive", help="move Done tasks to the archive (off the board), a family (parent and subtasks) "
+                                       "at a time, with a journal line each")
     s.add_argument("--older-than", type=int, default=30, metavar="DAYS",
                    help="only tasks Done and last changed more than DAYS ago (default 30)")
     s.add_argument("--all", action="store_true", help="every Done task, whatever its age")

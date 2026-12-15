@@ -1481,6 +1481,22 @@ class TestListFiltersAndArchive(Base):
         self.assertEqual([l.split()[0] for l in run(self.dir, "list", "--parent", "TASK-1").stdout.splitlines()],
                          ["TASK-1.1"])
 
+    def test_archive_keeps_families_together(self):
+        run(self.dir, "new", "Open parent", "--by", "grace")                      # TASK-1, stays open
+        run(self.dir, "new", "Done child", "-p", "TASK-1", "--by", "grace")       # TASK-1.1, Done
+        run(self.dir, "new", "Done parent", "--by", "grace")                      # TASK-2, Done
+        run(self.dir, "new", "Open child", "-p", "TASK-2", "--by", "grace")       # TASK-2.1, stays open
+        run(self.dir, "new", "Done family", "--by", "grace")                      # TASK-3, Done
+        run(self.dir, "new", "Done child 2", "-p", "TASK-3", "--by", "grace")     # TASK-3.1, Done
+        for tid in ("TASK-1.1", "TASK-2", "TASK-3", "TASK-3.1"):
+            run(self.dir, "set", tid, "-s", "Done", "--summary", "done", "--by", "grace")
+        out = run(self.dir, "archive", "--all", "--by", "grace").stdout
+        self.assertIn("2 Done tasks kept", out)                                    # TASK-1.1 and TASK-2
+        listed = [l.split()[0] for l in run(self.dir, "list").stdout.splitlines()]
+        self.assertEqual(listed, ["TASK-1", "TASK-1.1", "TASK-2", "TASK-2.1"])
+        archived = sorted(p.name.split(" ")[0] for p in (self.ws.bl / "archive" / "tasks").glob("*.md"))
+        self.assertEqual(archived, ["task-3", "task-3.1"])
+
     def test_archive_done_and_old_only(self):
         for title in ("Old", "Recent", "Open"):
             run(self.dir, "new", title, "--by", "grace")
