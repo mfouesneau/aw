@@ -574,6 +574,8 @@ command) records the version that wrote it, so re-running an installer says `upd
   `--harness` (the journal said `unknown`).
 - `tools/release.py --tag`: tags the release only on a clean, committed tree with up-to-date generated files, a
   changelog section and passing tests; never commits or pushes.
+- Tests no longer depend on the machine: a board already running on the default port, an `aw` command on the
+  PATH, or macOS Python's caches in the home folder made three of them fail.
 
 ### 1.5.0 (2026-12-14)
 

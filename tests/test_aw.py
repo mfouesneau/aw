@@ -259,6 +259,12 @@ class TestBoardBrowser(Base):
         self.assertIn("no board started", run(self.dir, "board", "stop", env=env).stdout)
 
     def test_browser_without_backlog_is_explained(self):
+        import socket
+        with socket.socket() as sk:  # a free port: a real board may be running on the default one
+            sk.bind(("127.0.0.1", 0))
+            port = sk.getsockname()[1]
+        cfg = self.dir / ".agents-workspace" / "backlog" / "config.yml"
+        cfg.write_text(cfg.read_text().replace("default_port: 6420", "default_port: %d" % port))
         r = run(self.dir, "board", "browser", env={"PATH": "/nonexistent"}, check=False)
         self.assertIn("not installed", r.stderr)
 
@@ -757,7 +763,7 @@ class TestInstall(unittest.TestCase):
 
     def test_opencode_only_machine_gets_nothing_in_claude(self):
         (self.home / ".config" / "opencode").mkdir(parents=True)
-        r = self.install()
+        r = self.install(path="/usr/bin:/bin")  # no aw command on PATH, whatever this machine has
         self.assertEqual((self.target() / "SKILL.md").read_text(), aw.SKILL_MD)
         self.assertTrue(os.access(self.target() / "scripts" / "aw.py", os.X_OK))
         self.assertFalse((self.home / ".local").exists())  # no command unless asked for
@@ -1377,7 +1383,9 @@ class TestInstallScript(unittest.TestCase):
         (self.home / ".claude").mkdir()
         r = self.sh("--claude-code", "--command", str(self.bin), "--dry-run")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertEqual(sorted(p.name for p in self.home.rglob("*")), [".claude"])
+        # macOS Python may cache into ~/Library; anything else written would be a change
+        self.assertEqual(sorted(p.name for p in self.home.iterdir() if p.name != "Library"), [".claude"])
+        self.assertEqual(list((self.home / ".claude").iterdir()), [])
         self.assertFalse((self.bin / "aw").exists())
 
     def test_bad_checksum_or_version_installs_nothing(self):
