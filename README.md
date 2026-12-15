@@ -1,6 +1,6 @@
 # aw: a shared, traceable task record for AI agents and you
 
-Version 1.4.0 (`aw --version`). See [Versions](#versions).
+Version 1.6.1 (`aw --version`). See [Versions](#versions).
 
 `aw` keeps a project's agent work (tasks, decisions, notes and a journal of every change) in one private
 folder, `.agents-workspace/`, and makes every coding harness you use read and write it the same way.
