@@ -34,7 +34,7 @@ try:  # PyYAML is optional; a small built-in parser covers Backlog.md files.
 except Exception:  # pragma: no cover
     _yaml = None
 
-AW_VERSION = "1.5.0"  # major: incompatible command or format change; minor: features; patch: fixes
+AW_VERSION = "1.6.0"  # major: incompatible command or format change; minor: features; patch: fixes
 AW_FORMAT = 2
 BACKLOG_FORMAT_VERSION = "1.57.4"
 WS_DIR = ".agents-workspace"
@@ -630,11 +630,12 @@ Every write needs who and where: `--by <your agent id, or user>` and `--harness 
 | Command | Use |
 |---|---|
 | `aw round --by <id>` | Start of every session or round: records direct edits, shows what changed since your last round |
-| `aw list --open` / `aw show <task>` | Open tasks / one task with its comments |
+| `aw list --open` / `aw show <task>` | Open tasks / one task with its comments; `aw list --label <l>`, `--parent <task>` (its subtasks), `--json` |
 | `aw new "<title>" -a <owner> --ac "<criterion>" [-p <parent>] [--dep <ids>]` | Create a task |
 | `aw set <task> -s "<status>" [-m "<why>"]` | Change status, owner (`-a`), title, labels, dependencies, acceptance (`--check-ac N`), notes (`--append-notes`), summary (`--summary`) |
 | `aw comment <task> '<text>'` / `aw comment <task> --file <path>` | Progress, findings, questions on a task |
 | `aw obsolete <task> --reason "<why>"` | Drop a task: keeps its history and reason, moves it to the archive |
+| `aw archive [--older-than DAYS] [--all] [--dry-run]` | Move Done tasks off the board (default: unchanged for 30 days); history kept |
 | `aw doc "<title>" --file <draft>` / `aw doc <doc-id> --file <draft> -m "<why>"` | Create / revise a project doc (designs, plans) |
 | `aw decision "<title>" --text "<decision>"` / `aw decision <id> --status accepted` | Create / update a decision |
 | `aw check` | Validate all files and look for sync conflicts; exit 1 on problems |
@@ -1153,6 +1154,43 @@ def cmd_obsolete(args):
     return 0
 
 
+def cmd_archive(args):
+    """Move Done tasks (by default those unchanged for 30 days) to the archive; history and files are kept."""
+    ws = Workspace.find()
+    who, harness = actor(args)
+    final = ws.statuses()[-1]
+    cutoff = None if args.all else _dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(days=args.older_than)
+    with ws.lock():
+        moved = []
+        for tid, (path, fm, body) in sorted(ws.load_tasks().items(), key=lambda kv: _id_key(kv[0])):
+            if "archive" in path.parts or fm.get("status") != final:
+                continue
+            when = _parse_when(fm.get("updated_date") or fm.get("created_date"))
+            if cutoff is not None and (when is None or when > cutoff):
+                continue
+            moved.append(tid)
+            if args.dry_run:
+                print("would archive %s %s (Done, last changed %s)" % (tid, fm.get("title", ""),
+                                                                      str(fm.get("updated_date", "?"))[:10]))
+                continue
+            new_path = ws.bl / "archive" / "tasks" / path.name
+            print(record(ws, new_path, fm, body, who, harness,
+                         "archived (Done, last changed %s)" % str(fm.get("updated_date", "?"))[:10], None,
+                         old_path=path))
+    if not moved:
+        print("nothing to archive" + ("" if args.all else " (no Done task unchanged for %d days)" % args.older_than))
+    return 0
+
+
+def _parse_when(value):
+    try:
+        s = str(value).replace("Z", "+00:00")
+        d = _dt.datetime.fromisoformat(s)
+        return d if d.tzinfo else d.replace(tzinfo=_dt.timezone.utc)
+    except (TypeError, ValueError):
+        return None
+
+
 def cmd_comment(args):
     ws = Workspace.find()
     who, harness = actor(args)
@@ -1194,6 +1232,10 @@ def cmd_list(args):
         if args.status and fm.get("status") != args.status:
             continue
         if args.owner and ("@" + args.owner.lstrip("@")) not in (fm.get("assignee") or []):
+            continue
+        if args.label and args.label not in [str(x) for x in (fm.get("labels") or [])]:
+            continue
+        if args.parent and str(fm.get("parent_task_id") or "").upper() != normalise_id(args.parent, ws.prefix()):
             continue
         rows.append(fm)
     if args.json:
@@ -2939,6 +2981,7 @@ OPENCODE_PLUGIN_SERVER = """// agents-workspace (aw) bridge for opencode V2. Wri
 // - first model call of a session: aw round, then the workspace summary is added to the system prompt
 // - todowrite: a TASK-... todo marked completed is refused until aw records the task as Done
 // - todowrite: a TASK-... todo set in_progress sets the aw task In Progress
+// - shell commands get AW_HARNESS=opencode, so aw records the harness even without --harness
 // No import from opencode's plugin package: the default export is a plain { id, setup } object,
 // like other local plugins, so it loads whatever the package is called in this opencode version.
 import { aw, folderOf, log, parse } from "./aw-shared"
@@ -2976,6 +3019,14 @@ export default {
       })
     } catch (e) {
       log("session.hook(context) failed", String(e))
+    }
+
+    try {  // aw commands the agents run record the harness without --harness
+      await ctx.shell.hook("create.before", (event: any) => {
+        if (event?.env && !event.env.AW_HARNESS) event.env.AW_HARNESS = "opencode"
+      })
+    } catch (e) {
+      log("shell.hook failed", String(e))
     }
 
     try {
@@ -4294,7 +4345,16 @@ def build_parser():
     s.add_argument("--open", action="store_true")
     s.add_argument("--status")
     s.add_argument("--owner")
+    s.add_argument("--label", help="only tasks with this label")
+    s.add_argument("--parent", help="only the subtasks of this task")
     s.add_argument("--json", action="store_true")
+
+    s = sub.add_parser("archive", help="move Done tasks to the archive (off the board), with a journal line each")
+    s.add_argument("--older-than", type=int, default=30, metavar="DAYS",
+                   help="only tasks Done and last changed more than DAYS ago (default 30)")
+    s.add_argument("--all", action="store_true", help="every Done task, whatever its age")
+    s.add_argument("--dry-run", action="store_true", help="list what would move; change nothing")
+    who(s)
 
     s = sub.add_parser("board", help="print a Markdown board (inbox first; Done counted, not listed)")
     s.add_argument("view", nargs="?", choices=["browser", "stop"],
@@ -4339,7 +4399,7 @@ def build_parser():
     return p
 
 
-WRITE_COMMANDS = {"new", "set", "comment", "obsolete", "doc", "decision", "round", "renumber"}
+WRITE_COMMANDS = {"new", "set", "comment", "obsolete", "archive", "doc", "decision", "round", "renumber"}
 
 
 def cmd_backlog(rest):
@@ -4368,7 +4428,7 @@ def main(argv=None):
         p.print_help()
         return 2
     handlers = {
-        "skill": cmd_skill, "install": cmd_install, "init": cmd_init, "handoff": cmd_handoff, "new": cmd_new, "set": cmd_set, "comment": cmd_comment, "obsolete": cmd_obsolete,
+        "skill": cmd_skill, "install": cmd_install, "init": cmd_init, "handoff": cmd_handoff, "new": cmd_new, "set": cmd_set, "comment": cmd_comment, "obsolete": cmd_obsolete, "archive": cmd_archive,
         "show": cmd_show, "list": cmd_list, "board": cmd_board, "journal": cmd_journal,
         "check": cmd_check, "round": cmd_round, "renumber": cmd_renumber, "uninstall": cmd_uninstall, "migrate": cmd_migrate, "hook": cmd_hook,
         "doc": lambda a: cmd_doc(a, "doc"), "decision": lambda a: cmd_doc(a, "decision"),

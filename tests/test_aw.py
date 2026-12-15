@@ -5,6 +5,7 @@ Backlog.md compatibility tests run only when the `backlog` command is installed.
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -1460,6 +1461,35 @@ class TestSkillsCliLayout(unittest.TestCase):
             self.assertTrue((home / ".agents" / "skills" / "agents-workspace").is_symlink())
         finally:
             shutil.rmtree(home, ignore_errors=True)
+
+
+class TestListFiltersAndArchive(Base):
+    def test_list_by_label_and_parent(self):
+        run(self.dir, "new", "Debate", "-l", "debate", "--by", "grace")
+        run(self.dir, "new", "Claim", "-p", "TASK-1", "-l", "claim", "--by", "grace")
+        run(self.dir, "new", "Other", "--by", "grace")
+        self.assertEqual([l.split()[0] for l in run(self.dir, "list", "--label", "debate").stdout.splitlines()],
+                         ["TASK-1"])
+        self.assertEqual([l.split()[0] for l in run(self.dir, "list", "--parent", "TASK-1").stdout.splitlines()],
+                         ["TASK-1.1"])
+
+    def test_archive_done_and_old_only(self):
+        for title in ("Old", "Recent", "Open"):
+            run(self.dir, "new", title, "--by", "grace")
+        for tid in ("TASK-1", "TASK-2"):
+            run(self.dir, "set", tid, "-s", "Done", "--summary", "done", "--by", "grace")
+        path = next((self.ws.bl / "tasks").glob("task-1 *.md"))
+        path.write_text(re.sub(r"(?m)^updated_date: .*$", "updated_date: '2026-01-01T00:00:00Z'", path.read_text()))
+        run(self.dir, "round", "--by", "grace")  # the hand edit above is recorded, as aw would see it
+        self.assertIn("would archive TASK-1", run(self.dir, "archive", "--dry-run", "--by", "grace").stdout)
+        self.assertTrue(path.exists())
+        run(self.dir, "archive", "--by", "grace")
+        self.assertFalse(path.exists())
+        self.assertTrue(next((self.ws.bl / "archive" / "tasks").glob("task-1 *.md")).exists())
+        self.assertEqual([l.split()[0] for l in run(self.dir, "list").stdout.splitlines()], ["TASK-2", "TASK-3"])
+        self.assertIn("archived (Done", self.journal()[-1])
+        self.assertIn("would archive TASK-2", run(self.dir, "archive", "--all", "--dry-run", "--by", "grace").stdout)
+        self.assertNotIn("TASK-3", run(self.dir, "archive", "--all", "--dry-run", "--by", "grace").stdout)
 
 
 class TestTextFromFiles(Base):

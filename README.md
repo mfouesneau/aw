@@ -57,7 +57,7 @@ install.sh          the quick installer (curl … | sh)
 .claude-plugin/     the Claude Code plugin and its marketplace entry; with hooks/, commands/, bin/
 SHA256SUMS          checksums install.sh verifies
 tools/release.py    regenerates everything above from aw.py
-tests/test_aw.py    105 tests, including Backlog.md compatibility and every harness bridge
+tests/test_aw.py    107 tests, including Backlog.md compatibility and every harness bridge
 ```
 
 `aw.py` is self-contained: it carries the skill text, the harness hooks, the opencode plugin and the oh-my-pi
@@ -391,6 +391,8 @@ environment variable). `--harness` (or `AW_HARNESS`) is recorded with it. Task I
 | `aw new "Title" [-a who] [-s status] [--ac "criterion"]… [-d text] [-p parent] [--dep TASK-3] [--priority high] [-l labels]` | Create a task; prints its ID. `-p` makes a subtask (`TASK-12.1`) |
 | `aw set TASK [-s status] [-a who] [-t title] [--check-ac N] [--add-ac text] [--summary text] [--append-notes text] [--plan text] [-d text] [--dep …] [--add-label …] [-m why]` | Change a task. `-m` explains why, in the comment and journal |
 | `aw comment TASK 'text'` / `aw comment TASK --file <path>` | Add a comment (single quotes keep Markdown and `$` as written) |
+| `aw list --label <l>` / `aw list --parent TASK` | Tasks with a label / the subtasks of a task |
+| `aw archive [--older-than DAYS] [--all] [--dry-run]` | Move Done tasks off the board (default: unchanged for 30 days) |
 | `aw obsolete TASK --reason "why"` | Drop a task: keeps it, its history and the reason, moves it to the archive |
 
 To finish a task properly: `aw set TASK-12 --check-ac 1 --check-ac 2 --summary "what was done, commits, files" -s Done --by jarvis`.
@@ -563,6 +565,16 @@ incompatibly, the **minor** number for new features, the **patch** number for fi
 Everything aw installs (the opencode plugin, the omp extension, the `/tasks` and `/hand-off` commands, the `aw`
 command) records the version that wrote it, so re-running an installer says `updated from 1.0.0 to 1.1.0`.
 
+### 1.6.0 (2026-12-15)
+
+- `aw archive`: moves Done tasks off the board into Backlog.md's archive, by default those unchanged for 30 days
+  (`--older-than DAYS`, `--all`, `--dry-run`); a journal line each, history kept.
+- `aw list --label <label>` and `--parent <task>` (its subtasks): agents no longer need `jq` for these.
+- opencode plugin: shell commands get `AW_HARNESS=opencode`, so aw records the harness even when an agent leaves out
+  `--harness` (the journal said `unknown`).
+- `tools/release.py --tag`: tags the release only on a clean, committed tree with up-to-date generated files, a
+  changelog section and passing tests; never commits or pushes.
+
 ### 1.5.0 (2026-12-14)
 
 - `aw comment <task> --file <path>`, and `--description-file <path>` for `aw new` and `aw set`: long or Markdown
@@ -629,7 +641,8 @@ To release:
 
 1. change `AW_VERSION` in `aw.py` and add its section under [Versions](#versions) (a test checks it);
 2. `python3 tools/release.py`, then run the tests;
-3. commit, `git tag vX.Y.Z`, `git push && git push --tags`. `install.sh` downloads from the tag, so the tag
+3. commit (yourself), then `python3 tools/release.py --tag` (tags vX.Y.Z only on a clean tree with passing tests),
+   then `git push && git push --tags`. `install.sh` downloads from the tag, so the tag
    must exist before anyone runs the new installer. The opencode plugin and the omp extension are also embedded in `aw.py`; their TypeScript is
 type-checked and exercised with a simulated host during development.
 
